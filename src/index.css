@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+/* Only the html element gets the colour. The moving background sits on top of
+   it and behind everything else, so the body must stay transparent. */
+html {
+  background-color: #020617;
+}
+
+body {
+  margin: 0;
+}
+
+@keyframes gg-float { 0%,100% { transform: translate3d(0,0,0); } 50% { transform: translate3d(0,-14px,0); } }
+.gg-float { animation: gg-float 6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gg-float { animation: none; } }
+
+@keyframes gg-spin { to { transform: rotate(360deg); } }
+.gg-spin { animation: gg-spin 7s linear infinite; }
+@keyframes gg-ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(3.2); opacity: 0; } }
+.gg-ping { animation: gg-ping 2.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .gg-spin, .gg-ping { animation: none; } }
