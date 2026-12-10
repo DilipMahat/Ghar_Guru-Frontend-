@@ -8,7 +8,7 @@ const POSTER = `${BASE}bg/bg-poster.webp`;
 
 /* -------- Settings you can tune -------- */
 const VIDEO_OPACITY = 1;
-const VIDEO_PAGES = ["/"]; // pages that show the video (Login, Sign Up etc. stay plain dark)
+const VIDEO_PAGES = ["/", "/signup", "/login", "/student"]; // pages that show the video
 const HIDE_OVER = "#tutors"; // the video fades out behind this section (tutor cards) // how visible the background video is (0 to 1)
 const DUST_COUNT = 44; // floating light particles (0 = none)
 

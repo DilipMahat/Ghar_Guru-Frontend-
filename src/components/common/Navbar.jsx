@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import gharguruLogo from "../../assets/Gharguru_Logo.jpg";
 import { useAuth } from "../../context/AuthContext";
+import { homeFor } from "../../utils/roles";
 
 const navLinks = [
   { label: "Home", href: "/" },
@@ -27,7 +28,7 @@ function Navbar() {
         </Link>
 
         {/* Links */}
-        <ul className="flex items-center gap-4 lg:gap-10">
+        <ul className="hidden items-center gap-4 md:flex lg:gap-10">
           {navLinks.map((link) => (
             <li key={link.label}>
               <a
@@ -45,7 +46,7 @@ function Navbar() {
           ))}
         </ul>
 
-        {/* Right side: search + Login + Sign Up */}
+        {/* Right side: search + Login + Sign Up (or Dashboard + Logout when logged in) */}
         <div className="flex items-center gap-2 sm:gap-4">
           <button
             aria-label="Search"
@@ -68,9 +69,12 @@ function Navbar() {
 
           {user ? (
             <>
-              <span className="hidden text-sm font-semibold text-slate-200 sm:inline">
-                Hi, {user.name.split(" ")[0]}
-              </span>
+              <Link
+                to={homeFor(user.role)}
+                className="rounded-full bg-teal-600 px-4 py-1.5 text-xs font-semibold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-teal-500 sm:px-6 sm:py-2 sm:text-sm"
+              >
+                Hi, {user.name.split(" ")[0]} · Dashboard
+              </Link>
               <button
                 onClick={signOut}
                 className="rounded-full border border-white/40 px-4 py-1.5 text-xs font-semibold text-white transition duration-200 hover:-translate-y-0.5 hover:bg-white/10 sm:px-6 sm:py-2 sm:text-sm"
