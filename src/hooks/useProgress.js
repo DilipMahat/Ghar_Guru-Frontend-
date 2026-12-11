@@ -6,16 +6,16 @@ import { ENFORCE_MONTHLY_LIMIT, monthKey } from "../utils/levels";
   TODAY: saved in this browser (localStorage).
   LATER: replace read/write with calls to your backend, the dashboard stays the same.
 
-  Shape: { subjects: ["Mathematics"], results: [ { id, subject, type, score, total, level, date } ],
+  Shape: { classLevel: "SEE (Class 9 to 10)", subjects: ["Mathematics"], results: [ { id, subject, type, score, total, level, date } ],
           requests: [ { teacherId, subject, date } ] }
     type  = "eligibility" | "monthly" | "practice"
     level = skill level number AFTER that test (0 Beginner, 1 Intermediate, 2 Advanced)
 */
 const read = (key) => {
   try {
-    return { subjects: [], results: [], requests: [], ...(JSON.parse(localStorage.getItem(key)) || {}) };
+    return { classLevel: null, subjects: [], results: [], requests: [], ...(JSON.parse(localStorage.getItem(key)) || {}) };
   } catch {
-    return { subjects: [], results: [], requests: [] };
+    return { classLevel: null, subjects: [], results: [], requests: [] };
   }
 };
 
@@ -31,6 +31,9 @@ export function useProgress(userId) {
       /* storage blocked: progress lasts until the page closes */
     }
   };
+
+  // the class decides which syllabus the test questions follow
+  const setClassLevel = (classLevel) => save({ ...data, classLevel });
 
   const toggleSubject = (subject) =>
     save({
@@ -75,5 +78,5 @@ export function useProgress(userId) {
 
   const canTakeMonthly = (subject) => hasEligibility(subject) && (!ENFORCE_MONTHLY_LIMIT || !monthlyDone(subject));
 
-  return { data, toggleSubject, addResults, resultsFor, levelOf, hasEligibility, canTakeMonthly, requestSubjectFor, hasRequested, addRequest };
+  return { data, setClassLevel, toggleSubject, addResults, resultsFor, levelOf, hasEligibility, canTakeMonthly, requestSubjectFor, hasRequested, addRequest };
 }

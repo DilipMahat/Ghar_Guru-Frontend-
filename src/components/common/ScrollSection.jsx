@@ -79,7 +79,7 @@ function ScrollSection({ id, tag, title, sub, children, className = "" }) {
           <span data-rule className="h-px w-8 origin-left bg-teal-300" />
           {tag}
         </p>
-        <h2 className="mt-3 text-3xl font-extrabold uppercase leading-[0.95] tracking-tight text-white sm:text-5xl">
+        <h2 className="mt-3 break-words text-[clamp(1.75rem,4.2vw,3rem)] font-extrabold uppercase leading-[0.95] tracking-tight text-white">
           {lines.map((line) => (
             <span key={line} data-line className="block">
               {line}
@@ -87,7 +87,7 @@ function ScrollSection({ id, tag, title, sub, children, className = "" }) {
           ))}
         </h2>
         {sub && (
-          <p data-fade className="mt-4 max-w-3xl text-sm text-slate-300 sm:text-base">
+          <p data-fade className="mt-4 max-w-3xl text-[clamp(0.875rem,1.3vw,1.05rem)] leading-relaxed text-slate-300">
             {sub}
           </p>
         )}

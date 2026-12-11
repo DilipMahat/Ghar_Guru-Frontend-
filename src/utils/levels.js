@@ -23,6 +23,9 @@ export function adjustLevel(levelIndex, ratio) {
   return levelIndex;
 }
 
+/* Seconds allowed for each question. When time runs out the question counts as wrong and the test moves on. */
+export const TIME_PER_QUESTION = 30;
+
 /* How many questions each kind of test has (per subject) */
 export const QUESTION_COUNT = { eligibility: 10, monthly: 10, practice: 5 };
 

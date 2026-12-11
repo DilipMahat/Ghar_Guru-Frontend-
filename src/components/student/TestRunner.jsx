@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { generateQuestions } from "../../services/questionService";
-import { adjustLevel, LEVELS, levelFromScore, QUESTION_COUNT } from "../../utils/levels";
+import { BAND_LABEL, bandOf } from "../../utils/classes";
+import { adjustLevel, LEVELS, levelFromScore, QUESTION_COUNT, TIME_PER_QUESTION } from "../../utils/levels";
 
 const TITLES = {
   eligibility: "Eligibility test",
@@ -17,8 +18,11 @@ const TITLES = {
    - If the student refreshes or closes the page, the test is gone. They start again
      from the beginning with newly made questions and a fresh score.
    - Results are saved only when the whole test is finished: onFinish(results).
+   - Every question has 30 seconds. When the time ends the question counts as wrong
+     and the test moves on by itself.
+   - Questions follow the student's class syllabus (classLevel).
 */
-function TestRunner({ jobs, onFinish, onClose }) {
+function TestRunner({ jobs, classLevel, onFinish, onClose }) {
   const [list] = useState(jobs); // fixed for the whole session
   const [phase, setPhase] = useState("intro"); // intro | loading | quiz | result | error
   const [sets, setSets] = useState([]); // questions for each subject
@@ -27,6 +31,8 @@ function TestRunner({ jobs, onFinish, onClose }) {
   const [i, setI] = useState(0); // which question
   const [error, setError] = useState("");
   const [results, setResults] = useState([]);
+  const [left, setLeft] = useState(TIME_PER_QUESTION); // seconds left for this question
+  const nextRef = useRef(null);
 
   // Warn before the page is refreshed or closed while the test is running
   const running = phase === "loading" || phase === "quiz";
@@ -47,6 +53,7 @@ function TestRunner({ jobs, onFinish, onClose }) {
         list.map((job) =>
           generateQuestions({
             subject: job.subject,
+            classLevel,
             level: LEVELS[job.currentLevel ?? 0],
             count: QUESTION_COUNT[job.type],
             purpose: job.type,
@@ -86,6 +93,7 @@ function TestRunner({ jobs, onFinish, onClose }) {
   };
 
   const next = () => {
+    setLeft(TIME_PER_QUESTION);
     if (!lastQuestion) return setI(i + 1);
     if (!lastSubject) {
       setJ(j + 1);
@@ -93,6 +101,23 @@ function TestRunner({ jobs, onFinish, onClose }) {
     }
     return finishAll();
   };
+
+  // 30-second countdown for every question (uses the clock, so it stays correct even if the tab is slow)
+  nextRef.current = next;
+  useEffect(() => {
+    if (phase !== "quiz") return undefined;
+    const deadline = Date.now() + TIME_PER_QUESTION * 1000;
+    setLeft(TIME_PER_QUESTION);
+    const id = setInterval(() => {
+      const secs = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setLeft(secs);
+      if (secs === 0) {
+        clearInterval(id);
+        nextRef.current(); // time is up: counts as wrong, move on
+      }
+    }, 250);
+    return () => clearInterval(id);
+  }, [phase, j, i]);
 
   const note = (r) => {
     if (r.type === "eligibility") return `Starting level: ${LEVELS[r.level]}`;
@@ -141,6 +166,8 @@ function TestRunner({ jobs, onFinish, onClose }) {
               <div className="mt-5 rounded-2xl bg-amber-400/10 p-4 text-sm text-amber-100 ring-1 ring-amber-300/30">
                 <p className="font-extrabold">Before you begin</p>
                 <ul className="mt-2 list-disc space-y-1 pl-5">
+                  <li>Every question has <b>{TIME_PER_QUESTION} seconds</b>. When time runs out, the question counts as wrong and the test moves on by itself.</li>
+                  <li>Questions are medium to hard and follow your <b>{BAND_LABEL[bandOf(classLevel)]}</b>.</li>
                   <li>Once you start, you <b>cannot close or pause</b> the test.</li>
                   <li>If you refresh or leave the page, the test <b>starts again from the beginning</b> with new questions and your score is lost.</li>
                   <li>Your result is saved only when you finish.</li>
@@ -159,7 +186,7 @@ function TestRunner({ jobs, onFinish, onClose }) {
             <div className="py-16 text-center">
               <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-teal-300/30 border-t-teal-300" />
               <p className="mt-5 text-lg font-bold text-white">Preparing your questions...</p>
-              <p className="mt-1 text-sm text-slate-400">Making a fresh test just for you.</p>
+              <p className="mt-1 text-sm text-slate-400">Making a fresh test from your {BAND_LABEL[bandOf(classLevel)]}.</p>
             </div>
           )}
 
@@ -178,10 +205,27 @@ function TestRunner({ jobs, onFinish, onClose }) {
 
               <div className="mt-5 flex items-center justify-between text-sm font-semibold text-slate-300">
                 <span>Question {i + 1} of {qs.length}</span>
-                <span>{Math.round((i / qs.length) * 100)}%</span>
+                <span
+                  data-timer
+                  className={`flex items-center gap-2 rounded-full px-3 py-1 text-base font-extrabold tabular-nums ring-1 ${
+                    left <= 5 ? "animate-pulse bg-rose-500/20 text-rose-200 ring-rose-300/40" : left <= 10 ? "bg-amber-400/15 text-amber-200 ring-amber-300/40" : "bg-teal-400/10 text-teal-200 ring-teal-300/30"
+                  }`}
+                >
+                  ⏱ 0:{String(left).padStart(2, "0")}
+                </span>
               </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full rounded-full bg-linear-to-r from-teal-400 to-cyan-400 transition-all" style={{ width: `${(i / qs.length) * 100}%` }} />
+              {/* question progress */}
+              <div className="mt-2 flex gap-1">
+                {qs.map((_, n) => (
+                  <span key={n} className={`h-1.5 flex-1 rounded-full ${n < i ? "bg-teal-400" : n === i ? "bg-teal-200" : "bg-white/10"}`} />
+                ))}
+              </div>
+              {/* time left for this question */}
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ease-linear ${left <= 5 ? "bg-rose-400" : left <= 10 ? "bg-amber-300" : "bg-linear-to-r from-teal-400 to-cyan-400"}`}
+                  style={{ width: `${(left / TIME_PER_QUESTION) * 100}%` }}
+                />
               </div>
 
               <h3 data-q className="mt-6 text-xl font-bold leading-snug text-white">{q.question}</h3>
@@ -242,7 +286,7 @@ function TestRunner({ jobs, onFinish, onClose }) {
                           <div key={qq.id} className={`rounded-xl p-3 ring-1 ${ok ? "bg-emerald-400/10 ring-emerald-300/30" : "bg-rose-400/10 ring-rose-300/30"}`}>
                             <p className="font-bold text-white">{c + 1}. {qq.question}</p>
                             <p className="mt-1 text-sm text-slate-300">
-                              Your answer: <b className={ok ? "text-emerald-300" : "text-rose-300"}>{qq.options[answers[r][c]]}</b>
+                              Your answer: <b className={ok ? "text-emerald-300" : "text-rose-300"}>{answers[r][c] === undefined ? "No answer (time up)" : qq.options[answers[r][c]]}</b>
                               {!ok && <> · Correct: <b className="text-emerald-300">{qq.options[qq.answerIndex]}</b></>}
                             </p>
                             <p className="mt-1 text-xs text-slate-400">{qq.explanation}</p>
