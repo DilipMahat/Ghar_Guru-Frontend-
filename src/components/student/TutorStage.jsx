@@ -22,6 +22,7 @@ const STEP_VH = 55; // how much scrolling moves from one tutor to the next
 */
 function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
   const secRef = useRef(null);
+  const drag = useRef({ x: 0, y: 0, moved: false }); // swipe tracking
   const [tilt, setTilt] = useState({ x: 0, y: 0 }); // mouse parallax
   const [active, setActive] = useState(0); // fractional: 1.5 is half way between card 1 and card 2
   const [wide, setWide] = useState(typeof window === "undefined" ? true : window.innerWidth >= 640);
@@ -69,7 +70,7 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
 
   const current = Math.round(active);
   const moving = Math.abs(active - current); // 0 when a card is settled, up to 0.5 mid-move
-  const spacing = wide ? 300 : 175;
+  const spacing = wide ? 340 : 190;
 
   const header = (
     <div className="px-5 pt-6 sm:px-8 sm:pt-8">
@@ -102,7 +103,7 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
           {header}
           <div className="mt-6 flex flex-wrap justify-center gap-5 px-5 sm:px-8">
             {items.map((it, i) => (
-              <div key={it.id ?? i} className="h-[24rem] w-[min(20rem,86vw)]">{renderItem(it)}</div>
+              <div key={it.id ?? i} className="h-[30rem] w-[min(24rem,88vw)]">{renderItem(it)}</div>
             ))}
           </div>
         </div>
@@ -169,7 +170,22 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
           {header}
 
           {/* the 3D stage: cards float in space, the active one flies to the front */}
-          <div className="relative flex-1" style={{ perspective: "1100px", perspectiveOrigin: "50% 42%" }}>
+          <div
+            className="relative flex-1 select-none"
+            style={{ perspective: "1100px", perspectiveOrigin: "50% 50%", touchAction: "pan-y" }}
+            onPointerDown={(e) => {
+              drag.current = { x: e.clientX, y: e.clientY, moved: false };
+            }}
+            onPointerMove={(e) => {
+              if (Math.abs(e.clientX - drag.current.x) > 10) drag.current.moved = true;
+            }}
+            onPointerUp={(e) => {
+              const dx = e.clientX - drag.current.x;
+              const dy = e.clientY - drag.current.y;
+              // swipe left = next tutor, swipe right = previous tutor
+              if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) goTo(clamp(current + (dx < 0 ? 1 : -1), 0, n - 1));
+            }}
+          >
             <div
               className="absolute inset-0"
               style={{
@@ -190,22 +206,22 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
                 const wob2 = Math.cos(i * 1.7 + 0.3);
                 const x = off * spacing * (1 + (a > 1 ? 0.05 : 0));
                 const y = (wob * 46 - sgn * 10) * k + (a < 1 ? 0 : wob2 * 20);
-                const z = -Math.min(a, 2.5) * 260 + (a < 0.5 ? (0.5 - a) * 120 : 0);
+                const z = -Math.min(a, 2.5) * 260 + (a < 0.5 ? (0.5 - a) * 40 : 0);
                 const rotY = -clamp(off, -1.5, 1.5) * 38;
                 const rotX = (wob2 * 9 - 3) * k;
                 const rotZ = wob * 7 * k;
-                const scale = 1 + (a < 0.5 ? (0.5 - a) * 0.12 : 0) - Math.min(a, 2) * 0.1;
+                const scale = 1 + (a < 0.5 ? (0.5 - a) * 0.05 : 0) - Math.min(a, 2) * 0.1;
                 const blur = Math.min(a, 2) * 3 + moving * 9;
                 const opacity = clamp(1 - Math.max(0, a - 0.2) * 0.32, 0.18, 1);
                 const hue = HUES[i % HUES.length];
                 return (
                   <div
                     key={it.id ?? i}
-                    onClick={() => !front && goTo(i)}
+                    onClick={() => !front && !drag.current.moved && goTo(i)}
                     className="absolute left-1/2 top-1/2"
                     style={{
-                      width: wide ? "20rem" : "min(17rem, 72vw)",
-                      height: "min(24rem, 92%)",
+                      width: wide ? "24rem" : "min(19rem, 78vw)",
+                      height: "min(31rem, 86%)",
                       transform: `translate(-50%, -50%) translate3d(${x}px, ${y}px, ${z}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg) scale(${scale})`,
                       filter: `blur(${blur}px) saturate(${1 + moving * 0.6})`,
                       opacity,
@@ -243,8 +259,8 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
           {/* controls */}
           <div className="flex items-center justify-between gap-3 px-5 pb-4 sm:px-8 sm:pb-5">
             <p className="text-xs font-semibold text-slate-400">
-              {current + 1} / {n} · <span className="hidden sm:inline">scroll or use the arrows to browse tutors</span>
-              <span className="sm:hidden">scroll to browse</span>
+              {current + 1} / {n} · <span className="hidden sm:inline">swipe, scroll or use the arrows to browse tutors</span>
+              <span className="sm:hidden">swipe to browse</span>
             </p>
             <div className="flex items-center gap-2">
               {items.map((it, k) => (

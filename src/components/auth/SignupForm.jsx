@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { checkPassword, generatePassword } from "../../utils/password";
 import { isEmail, isPhone } from "../../utils/validate";
 import { AREAS, CITY, OTHER } from "../../data/locations";
 import { EXPERIENCE, QUALIFICATIONS, SUBJECTS } from "../../data/subjects";
+import Avatar from "../common/Avatar";
+import { resizePhoto } from "../../utils/image";
 import { fieldClass, PasswordInput, StrengthMeter } from "./PasswordField";
 
 /* Text, colours and where to go after sign-up, for each kind of account */
@@ -41,6 +43,20 @@ function SignupForm({ role = "student" }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [suggested, setSuggested] = useState("");
+  const [photo, setPhoto] = useState(""); // teacher profile photo (optional)
+  const photoInput = useRef(null);
+
+  const pickPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // lets the same file be chosen again
+    if (!file) return;
+    try {
+      setPhoto(await resizePhoto(file));
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    }
+  };
 
   const set = (e) => setForm({ ...form, [e.target.name]: e.target.value });
   const pw = checkPassword(form.password);
@@ -98,6 +114,7 @@ function SignupForm({ role = "student" }) {
               fee: Number(form.fee),
               teachAreas: form.teachAreas,
               bio: form.bio.trim(),
+              photo, // "" when no photo: the card then shows the grey silhouette
               verified: false, // the admin approves teachers later
             }
           : {}),
@@ -201,6 +218,25 @@ function SignupForm({ role = "student" }) {
 
           {isTeacher && (
             <>
+              <div className="flex items-center gap-4 rounded-2xl bg-white/5 p-4 ring-1 ring-white/10">
+                <Avatar src={photo} name={form.name} className="h-20 w-20 rounded-full ring-2 ring-emerald-300/40" />
+                <div className="min-w-0">
+                  <p className={label}>Profile photo <span className="font-normal text-slate-400">(optional)</span></p>
+                  <p className="mt-0.5 text-xs text-slate-400">Students see it on your tutor card. A clear face photo works best.</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => photoInput.current?.click()} className="rounded-full bg-emerald-400 px-4 py-1.5 text-xs font-extrabold text-slate-950 transition hover:-translate-y-0.5">
+                      {photo ? "Change photo" : "Upload photo"}
+                    </button>
+                    {photo && (
+                      <button type="button" onClick={() => setPhoto("")} className="rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/15">
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                  <input ref={photoInput} type="file" accept="image/*" onChange={pickPhoto} className="hidden" />
+                </div>
+              </div>
+
               <div>
                 <label className={label}>Subjects you teach</label>
                 <div className="mt-2 flex flex-wrap gap-2">
