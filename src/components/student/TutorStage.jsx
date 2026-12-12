@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const HUES = [172, 265, 320, 200, 28, 150]; // teal, violet, pink, blue, orange, green glow per card
+const HUES = [172, 265, 320, 200, 28, 150]; // glow colour of each card
 const SMOKE = [
   { x: 4, y: 40, s: 34, c: "rgba(168,85,247,.55)" },
   { x: 62, y: 30, s: 36, c: "rgba(236,72,153,.5)" },
@@ -9,76 +9,133 @@ const SMOKE = [
   { x: 70, y: 60, s: 28, c: "rgba(251,146,60,.42)" },
   { x: 14, y: 68, s: 26, c: "rgba(59,130,246,.5)" },
 ];
-const NAV = 80; // height of the sticky navbar (5rem)
-const STEP_VH = 55; // how much scrolling moves from one tutor to the next
 
 /*
-  3D TUTOR CAROUSEL (scroll animation).
-  The section pins on the screen while you scroll. The tutor cards float in 3D:
-  the one in front is big and sharp, the others tilt back, shrink and blur.
-  Scrolling (or the arrows / dots / clicking a side card) brings the next tutor forward.
+  3D TUTOR CAROUSEL, swipe only (the page scrolls normally).
+  Cards float in 3D space like the reference video: the front one is big and sharp,
+  the others sit behind, tilted and blurred. Swipe / drag the card left or right (or use the
+  arrows, dots or arrow keys) to bring the next tutor forward.
+  When the pointer is on the front card (or you are dragging) everything else blurs and fades,
+  so the card is the main character, like the Top Tutors section on the home page.
 
     <TutorStage id="tutors" tag="Step 3" title="Our tutors" sub="..." items={list} renderItem={(t) => <TutorCard ... />} />
 */
 function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
-  const secRef = useRef(null);
-  const drag = useRef({ x: 0, y: 0, moved: false }); // swipe tracking
+  const [active, setActive] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [burst, setBurst] = useState(false); // short extra blur while a card flies in
   const [tilt, setTilt] = useState({ x: 0, y: 0 }); // mouse parallax
-  const [active, setActive] = useState(0); // fractional: 1.5 is half way between card 1 and card 2
   const [wide, setWide] = useState(typeof window === "undefined" ? true : window.innerWidth >= 640);
-  const [still, setStill] = useState(false); // reduced-motion: no pinning
+
+  const pressed = useRef(false);
+  const moved = useRef(false);
+  const startX = useRef(0);
+  const dragXRef = useRef(0);
+  const lastWheel = useRef(0);
+  const first = useRef(true);
+
   const n = items.length;
-  const pinned = n > 1 && !still;
+  const index = n ? Math.min(active, n - 1) : 0;
+  const spacing = wide ? 330 : 185;
+  const focus = hover || dragging; // the front card is "the main character"
+
+  const goTo = (i) => setActive(clamp(i, 0, n - 1));
+  const goNext = () => goTo(index + 1);
+  const goPrev = () => goTo(index - 1);
 
   useEffect(() => {
-    setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const onResize = () => setWide(window.innerWidth >= 640);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // a little extra blur each time a new card flies to the front (like the video)
   useEffect(() => {
-    if (!pinned) return undefined;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const sec = secRef.current;
-      if (!sec) return;
-      const r = sec.getBoundingClientRect();
-      const scrollable = r.height - (window.innerHeight - NAV);
-      const p = clamp((NAV - r.top) / Math.max(1, scrollable));
-      setActive(p * (n - 1));
-      setWide(window.innerWidth >= 640);
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(update);
-    };
-    update();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-    };
-  }, [pinned, n]);
+    if (first.current) {
+      first.current = false;
+      return undefined;
+    }
+    setBurst(true);
+    const t = setTimeout(() => setBurst(false), 380);
+    return () => clearTimeout(t);
+  }, [index]);
 
-  const goTo = (idx) => {
-    const sec = secRef.current;
-    if (!sec || !pinned) return;
-    const top = sec.getBoundingClientRect().top + window.scrollY;
-    const scrollable = sec.offsetHeight - (window.innerHeight - NAV);
-    window.scrollTo({ top: top - NAV + scrollable * (idx / (n - 1)), behavior: "smooth" });
+  /* ---------- swipe / drag (mouse + touch + pen) ---------- */
+  const onDown = (e) => {
+    if (n < 2) return;
+    pressed.current = true;
+    moved.current = false;
+    startX.current = e.clientX;
+    dragXRef.current = 0;
+  };
+  const onMove = (e) => {
+    if (pressed.current) {
+      const dx = e.clientX - startX.current;
+      if (!moved.current && Math.abs(dx) > 6) {
+        moved.current = true;
+        setDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+      }
+      if (moved.current) {
+        dragXRef.current = dx;
+        setDragX(dx);
+      }
+    }
+    if (e.pointerType === "mouse") {
+      const r = e.currentTarget.getBoundingClientRect();
+      setTilt({ x: ((e.clientX - r.left) / r.width - 0.5) * 2, y: ((e.clientY - r.top) / r.height - 0.5) * 2 });
+    }
+  };
+  const onEnd = () => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (moved.current) {
+      if (dragXRef.current < -50) goNext();
+      else if (dragXRef.current > 50) goPrev();
+    }
+    setDragging(false);
+    setDragX(0);
+    dragXRef.current = 0;
+  };
+  // do not press a button (like "Request tutor") by accident at the end of a swipe
+  const onClickCapture = (e) => {
+    if (moved.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      moved.current = false;
+    }
+  };
+  // two-finger trackpad swipe (sideways only, normal page scrolling is never touched)
+  const onWheel = (e) => {
+    if (n > 1 && Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 30) {
+      const now = Date.now();
+      if (now - lastWheel.current > 700) {
+        lastWheel.current = now;
+        if (e.deltaX > 0) goNext();
+        else goPrev();
+      }
+    }
+  };
+  const onKeyDown = (e) => {
+    if (e.key === "ArrowRight") goNext();
+    if (e.key === "ArrowLeft") goPrev();
   };
 
-  const current = Math.round(active);
-  const moving = Math.abs(active - current); // 0 when a card is settled, up to 0.5 mid-move
-  const spacing = wide ? 340 : 190;
+  const dim = focus ? "blur-sm opacity-40 saturate-50" : "blur-0 opacity-100";
 
   const header = (
-    <div className="px-5 pt-6 sm:px-8 sm:pt-8">
+    <div className={`px-5 pt-6 transition-all duration-500 sm:px-8 sm:pt-8 ${dim}`}>
       <p className="flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-teal-300">
         <span className="h-px w-8 bg-teal-300" />
         {tag}
       </p>
-      <h2 className="mt-2 text-[clamp(1.75rem,4.2vw,3rem)] font-extrabold uppercase leading-[0.95] tracking-tight text-white">{title}</h2>
+      <h2 className="mt-2 break-words text-[clamp(1.75rem,4.2vw,3rem)] font-extrabold uppercase leading-[0.95] tracking-tight text-white">{title}</h2>
       {sub && <p className="mt-2 max-w-3xl text-[clamp(0.85rem,1.3vw,1rem)] text-slate-300">{sub}</p>}
     </div>
   );
@@ -95,46 +152,21 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
     );
   }
 
-  /* One tutor, or reduced motion: simple row of cards, no pinning */
-  if (!pinned) {
-    return (
-      <section id={id} className="scroll-mt-24">
-        <div className="rounded-[2rem] bg-slate-950/80 pb-8 ring-1 ring-white/10 backdrop-blur-sm">
-          {header}
-          <div className="mt-6 flex flex-wrap justify-center gap-5 px-5 sm:px-8">
-            {items.map((it, i) => (
-              <div key={it.id ?? i} className="h-[30rem] w-[min(24rem,88vw)]">{renderItem(it)}</div>
-            ))}
-          </div>
-        </div>
-      </section>
-    );
-  }
+  // position of the carousel: whole number when settled, fractional while the finger drags
+  const pos = clamp(index - dragX / spacing, -0.35, n - 0.65);
+  const moving = Math.abs(pos - Math.round(pos));
 
   return (
-    <section
-      id={id}
-      ref={secRef}
-      className="scroll-mt-24"
-      style={{ height: `calc(100vh - ${NAV}px + ${(n - 1) * STEP_VH}vh)` }}
-    >
+    <section id={id} className="scroll-mt-24">
       <style>{`
         @keyframes tutorFloat { 0%,100% { transform: translateY(0) scale(1); opacity: .2 } 50% { transform: translateY(-30px) scale(1.5); opacity: 1 } }
         @keyframes tutorBob { 0%,100% { transform: translateY(0) rotateZ(0deg) } 50% { transform: translateY(-12px) rotateZ(.9deg) } }
         @keyframes tutorSmoke { 0%,100% { transform: translate(0,0) scale(1) } 50% { transform: translate(24px,-18px) scale(1.18) } }
       `}</style>
 
-      <div
-        className="sticky overflow-hidden rounded-[2rem] bg-[#04050f]/95 ring-1 ring-white/10"
-        style={{ top: NAV + 8, height: `calc(100vh - ${NAV + 24}px)`, minHeight: 520 }}
-        onMouseMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setTilt({ x: ((e.clientX - r.left) / r.width - 0.5) * 2, y: ((e.clientY - r.top) / r.height - 0.5) * 2 });
-        }}
-        onMouseLeave={() => setTilt({ x: 0, y: 0 })}
-      >
+      <div className="relative overflow-hidden rounded-[2rem] bg-[#04050f]/95 pb-5 ring-1 ring-white/10">
         {/* colourful smoke + sparkles floating behind the cards, like the reference video */}
-        <div className="pointer-events-none absolute inset-0">
+        <div className={`pointer-events-none absolute inset-0 transition-opacity duration-500 ${focus ? "opacity-60" : "opacity-100"}`}>
           {SMOKE.map((c, k) => (
             <div
               key={k}
@@ -166,25 +198,25 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
           ))}
         </div>
 
-        <div className="relative flex h-full flex-col">
+        <div className="relative">
           {header}
 
-          {/* the 3D stage: cards float in space, the active one flies to the front */}
+          {/* the 3D stage: swipe it */}
           <div
-            className="relative flex-1 select-none"
+            tabIndex={0}
+            role="group"
+            aria-label="Tutors, swipe to change"
+            onKeyDown={onKeyDown}
+            onPointerDown={onDown}
+            onPointerMove={onMove}
+            onPointerUp={onEnd}
+            onPointerCancel={onEnd}
+            onPointerLeave={() => setTilt({ x: 0, y: 0 })}
+            onClickCapture={onClickCapture}
+            onDragStart={(e) => e.preventDefault()}
+            onWheel={onWheel}
+            className={`relative mt-2 h-[35rem] select-none outline-none sm:h-[37rem] ${n > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : ""}`}
             style={{ perspective: "1100px", perspectiveOrigin: "50% 50%", touchAction: "pan-y" }}
-            onPointerDown={(e) => {
-              drag.current = { x: e.clientX, y: e.clientY, moved: false };
-            }}
-            onPointerMove={(e) => {
-              if (Math.abs(e.clientX - drag.current.x) > 10) drag.current.moved = true;
-            }}
-            onPointerUp={(e) => {
-              const dx = e.clientX - drag.current.x;
-              const dy = e.clientY - drag.current.y;
-              // swipe left = next tutor, swipe right = previous tutor
-              if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) goTo(clamp(current + (dx < 0 ? 1 : -1), 0, n - 1));
-            }}
           >
             <div
               className="absolute inset-0"
@@ -195,57 +227,61 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
               }}
             >
               {items.map((it, i) => {
-                const off = i - active;
+                const off = i - pos;
                 const a = Math.abs(off);
                 if (a > 3) return null;
                 const front = a < 0.5;
                 const sgn = off < 0 ? -1 : 1;
                 const k = Math.min(a, 1.6);
-                // every card has its own height / tilt so they look scattered in space, not in a flat row
+                // every card has its own height / tilt, so they look scattered in space, not in a flat row
                 const wob = Math.sin(i * 2.1 + 0.7);
                 const wob2 = Math.cos(i * 1.7 + 0.3);
                 const x = off * spacing * (1 + (a > 1 ? 0.05 : 0));
                 const y = (wob * 46 - sgn * 10) * k + (a < 1 ? 0 : wob2 * 20);
-                const z = -Math.min(a, 2.5) * 260 + (a < 0.5 ? (0.5 - a) * 40 : 0);
+                const z = -Math.min(a, 2.5) * 260 + (front ? (0.5 - a) * 40 : 0);
                 const rotY = -clamp(off, -1.5, 1.5) * 38;
                 const rotX = (wob2 * 9 - 3) * k;
                 const rotZ = wob * 7 * k;
-                const scale = 1 + (a < 0.5 ? (0.5 - a) * 0.05 : 0) - Math.min(a, 2) * 0.1;
-                const blur = Math.min(a, 2) * 3 + moving * 9;
-                const opacity = clamp(1 - Math.max(0, a - 0.2) * 0.32, 0.18, 1);
+                const zoom = front && focus ? 1.05 : 1; // the focused card grows a little
+                const scale = (1 + (front ? (0.5 - a) * 0.05 : 0) - Math.min(a, 2) * 0.1) * zoom;
+                const blur = Math.min(a, 2) * 3 + moving * 9 + (burst ? 6 : 0) + (!front && focus ? 4 : 0);
+                const opacity = clamp(1 - Math.max(0, a - 0.2) * 0.32, 0.18, 1) * (!front && focus ? 0.45 : 1);
                 const hue = HUES[i % HUES.length];
                 return (
                   <div
                     key={it.id ?? i}
-                    onClick={() => !front && !drag.current.moved && goTo(i)}
+                    onClick={() => !front && !moved.current && goTo(i)}
+                    onMouseEnter={() => front && setHover(true)}
+                    onMouseLeave={() => front && setHover(false)}
                     className="absolute left-1/2 top-1/2"
                     style={{
                       width: wide ? "24rem" : "min(19rem, 78vw)",
-                      height: "min(31rem, 86%)",
+                      height: "31rem",
                       transform: `translate(-50%, -50%) translate3d(${x}px, ${y}px, ${z}px) rotateY(${rotY}deg) rotateX(${rotX}deg) rotateZ(${rotZ}deg) scale(${scale})`,
                       filter: `blur(${blur}px) saturate(${1 + moving * 0.6})`,
                       opacity,
                       zIndex: 100 - Math.round(a * 10),
-                      cursor: front ? "default" : "pointer",
+                      cursor: front ? "inherit" : "pointer",
                       willChange: "transform, filter, opacity",
-                      transition: "filter .25s ease-out",
+                      transition: dragging ? "none" : "transform .75s cubic-bezier(.22,1,.36,1), filter .5s ease-out, opacity .5s ease-out",
                     }}
                   >
                     {/* continuous gentle floating */}
                     <div
-                      className="relative h-full w-full rounded-[1.6rem]"
+                      className="relative h-full w-full rounded-[1.75rem]"
                       style={{
                         animation: `tutorBob ${5 + (i % 3)}s ease-in-out ${i * -1.1}s infinite`,
-                        boxShadow: `0 40px 90px -30px hsla(${hue},95%,62%,${front ? 0.65 : 0.35}), 0 0 0 1px hsla(${hue},90%,75%,.25)`,
+                        boxShadow: `0 40px 90px -30px hsla(${hue},95%,62%,${front ? (focus ? 0.9 : 0.65) : 0.35}), 0 0 0 1px hsla(${hue},90%,75%,.25)`,
                         pointerEvents: front ? "auto" : "none",
+                        transition: "box-shadow .5s",
                       }}
                     >
                       {renderItem(it)}
                       {/* glass sheen on top of the card */}
                       <div
-                        className="pointer-events-none absolute inset-0 rounded-[1.6rem]"
+                        className="pointer-events-none absolute inset-0 rounded-[1.75rem]"
                         style={{
-                          background: `linear-gradient(120deg, hsla(${hue},95%,80%,.22) 0%, transparent 38%, transparent 70%, hsla(${(hue + 60) % 360},95%,70%,.16) 100%)`,
+                          background: `linear-gradient(120deg, hsla(${hue},95%,80%,.2) 0%, transparent 38%, transparent 70%, hsla(${(hue + 60) % 360},95%,70%,.14) 100%)`,
                           mixBlendMode: "screen",
                         }}
                       />
@@ -256,39 +292,39 @@ function TutorStage({ id, tag, title, sub, items, renderItem, emptyText }) {
             </div>
           </div>
 
-          {/* controls */}
-          <div className="flex items-center justify-between gap-3 px-5 pb-4 sm:px-8 sm:pb-5">
-            <p className="text-xs font-semibold text-slate-400">
-              {current + 1} / {n} · <span className="hidden sm:inline">swipe, scroll or use the arrows to browse tutors</span>
-              <span className="sm:hidden">swipe to browse</span>
-            </p>
-            <div className="flex items-center gap-2">
-              {items.map((it, k) => (
+          {n > 1 && (
+            <div className={`transition-all duration-500 ${dim}`}>
+              <p className="text-center text-xs font-semibold uppercase tracking-widest text-slate-400">← Swipe or drag →</p>
+              <div className="mt-3 flex items-center justify-center gap-4">
                 <button
-                  key={it.id ?? k}
-                  aria-label={`Show tutor ${k + 1}`}
-                  onClick={() => goTo(k)}
-                  className={`h-2 rounded-full transition-all ${k === current ? "w-6 bg-teal-300" : "w-2 bg-white/25 hover:bg-white/50"}`}
-                />
-              ))}
-              <button
-                aria-label="Previous tutor"
-                onClick={() => goTo(Math.max(0, current - 1))}
-                disabled={current === 0}
-                className="ml-2 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 font-bold text-white ring-1 ring-white/15 transition hover:bg-white/20 disabled:opacity-30"
-              >
-                ←
-              </button>
-              <button
-                aria-label="Next tutor"
-                onClick={() => goTo(Math.min(n - 1, current + 1))}
-                disabled={current === n - 1}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 font-bold text-white ring-1 ring-white/15 transition hover:bg-white/20 disabled:opacity-30"
-              >
-                →
-              </button>
+                  onClick={goPrev}
+                  disabled={index === 0}
+                  aria-label="Previous tutor"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 text-white transition duration-200 hover:-translate-y-0.5 hover:bg-white/10 disabled:opacity-30"
+                >
+                  ←
+                </button>
+                <div className="flex items-center gap-2">
+                  {items.map((it, k) => (
+                    <button
+                      key={it.id ?? k}
+                      onClick={() => goTo(k)}
+                      aria-label={`Show tutor ${k + 1}`}
+                      className={`h-2.5 rounded-full transition-all duration-500 ${k === index ? "w-8 bg-teal-400" : "w-2.5 bg-white/25 hover:bg-white/45"}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  onClick={goNext}
+                  disabled={index === n - 1}
+                  aria-label="Next tutor"
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 text-white transition duration-200 hover:-translate-y-0.5 hover:bg-white/10 disabled:opacity-30"
+                >
+                  →
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </section>
